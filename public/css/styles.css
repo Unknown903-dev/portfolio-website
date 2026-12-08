@@ -535,7 +535,7 @@ footer { margin-top: 40px; color: var(--text-dim); font-size: 14px; text-align: 
 .panel .email-line { margin-top: 20px; color: var(--text-dim); }
 
 /* Message form */
-.message-form { display: grid; gap: 16px; max-width: 640px; margin: 20px 0 30px; }
+.message-form { display: grid; gap: 16px; max-width: 640px; margin-top: 32px; }
 .field { display: grid; gap: 6px; }
 .field-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .field label { color: var(--cyan); font-size: 14px; font-weight: 700; }
