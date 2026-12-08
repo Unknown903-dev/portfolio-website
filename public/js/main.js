@@ -980,6 +980,23 @@ function updateCharCounters(form) {
   });
 }
 
+// 45 -> "45s", 600 -> "10m", 86340 -> "23h 59m"
+function formatWait(seconds) {
+  if (seconds <= 60) {
+    return `${seconds}s`;
+  }
+
+  const totalMinutes = Math.ceil(seconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+
+  if (!hours) {
+    return `${minutes}m`;
+  }
+
+  return minutes ? `${hours}h ${minutes}m` : `${hours}h`;
+}
+
 function startMessageCooldown(seconds) {
   const until = Date.now() + seconds * 1000;
 
@@ -1012,7 +1029,7 @@ function runMessageCooldown(until) {
     }
 
     submit.disabled = true;
-    submit.textContent = `Wait ${left}s`;
+    submit.textContent = `Wait ${formatWait(left)}`;
   };
 
   tick();

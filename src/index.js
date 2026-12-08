@@ -3,7 +3,10 @@ import { appendMessage } from "./github.js";
 
 const NAME_MAX = 20;
 const MESSAGE_MAX = 500;
-const COOLDOWN_SECONDS = 60;
+const COOLDOWN_SECONDS = 60; // one message per sender per minute
+const DAILY_LIMIT = 10; // messages from everyone combined...
+const DAY_SECONDS = 24 * 60 * 60; // ...in any rolling 24 hours
+const DAILY_LIMITER_NAME = "all-senders";
 const MAX_BODY_LENGTH = 8 * 1024;
 
 export default {
@@ -80,15 +83,22 @@ async function handleMessage(request, env) {
     return json({ error: "Messaging is not set up yet. Please try email instead." }, 503);
   }
 
-  const sender = senderKey(request.headers.get("CF-Connecting-IP") || "unknown");
-  const limiter = env.MESSAGE_LIMITER.get(env.MESSAGE_LIMITER.idFromName(sender));
-  const waitSeconds = await limiter.consume(COOLDOWN_SECONDS);
+  const senderLimiter = getLimiter(env, senderKey(request.headers.get("CF-Connecting-IP") || "unknown"));
+  const senderSlot = await senderLimiter.consume(1, COOLDOWN_SECONDS);
 
-  if (waitSeconds > 0) {
-    return json(
-      { error: `Please wait ${waitSeconds}s before sending another message.`, retryAfter: waitSeconds },
-      429,
-      { "Retry-After": String(waitSeconds) }
+  if (!senderSlot.ok) {
+    return tooManyRequests(`Please wait ${senderSlot.retryAfter}s before sending another message.`, senderSlot.retryAfter);
+  }
+
+  // Checked second, so senders still in their cooldown don't use up the day's slots.
+  const dailyLimiter = getLimiter(env, DAILY_LIMITER_NAME);
+  const dailySlot = await dailyLimiter.consume(DAILY_LIMIT, DAY_SECONDS);
+
+  if (!dailySlot.ok) {
+    await senderLimiter.release(senderSlot.stamp);
+    return tooManyRequests(
+      "The daily message limit has been reached. Please try again later, or email me instead.",
+      dailySlot.retryAfter
     );
   }
 
@@ -96,12 +106,20 @@ async function handleMessage(request, env) {
     await appendMessage(env, { name, message, sentAt: new Date() });
   } catch (error) {
     console.error(error);
-    // The message never arrived, so don't make the sender wait to retry.
-    await limiter.release();
+    // The message never arrived, so it shouldn't count against either limit.
+    await Promise.all([senderLimiter.release(senderSlot.stamp), dailyLimiter.release(dailySlot.stamp)]);
     return json({ error: "Your message could not be sent. Please try again." }, 502);
   }
 
   return json({ ok: true, retryAfter: COOLDOWN_SECONDS }, 201);
+}
+
+function getLimiter(env, name) {
+  return env.MESSAGE_LIMITER.get(env.MESSAGE_LIMITER.idFromName(name));
+}
+
+function tooManyRequests(error, retryAfter) {
+  return json({ error, retryAfter }, 429, { "Retry-After": String(retryAfter) });
 }
 
 // IPv6 users usually control a whole /64 and could rotate addresses inside it,
@@ -176,32 +194,42 @@ function json(data, status = 200, headers = {}) {
 }
 
 /**
- * One instance per sender IP. Durable Objects handle one request at a time
- * around storage calls, so the check-then-set below is exact: no two messages
- * from the same IP can slip through inside the cooldown.
+ * Counts recent sends for one name: one instance per sender (1 per minute)
+ * and one shared instance for everyone (10 per 24 hours). Durable Objects
+ * handle one request at a time around storage calls, so check-then-record is
+ * exact: concurrent requests can't slip past either limit.
  */
 export class MessageLimiter extends DurableObject {
-  // Returns 0 if the sender may send now (and starts the cooldown),
-  // otherwise the number of seconds left to wait.
-  async consume(cooldownSeconds) {
+  // Records a send if fewer than `limit` happened in the last `windowSeconds`.
+  // Returns { ok: true, stamp } or { ok: false, retryAfter } (in seconds).
+  async consume(limit, windowSeconds) {
     const now = Date.now();
-    const lastSent = (await this.ctx.storage.get("lastSent")) || 0;
-    const waitMs = lastSent + cooldownSeconds * 1000 - now;
+    const windowMs = windowSeconds * 1000;
+    const stamps = ((await this.ctx.storage.get("stamps")) || []).filter((stamp) => stamp > now - windowMs);
 
-    if (waitMs > 0) {
-      return Math.ceil(waitMs / 1000);
+    if (stamps.length >= limit) {
+      return { ok: false, retryAfter: Math.ceil((stamps[0] + windowMs - now) / 1000) };
     }
 
-    await this.ctx.storage.put("lastSent", now);
-    await this.ctx.storage.setAlarm(now + cooldownSeconds * 1000);
-    return 0;
+    stamps.push(now);
+    await this.ctx.storage.put("stamps", stamps);
+    await this.ctx.storage.setAlarm(now + windowMs);
+    return { ok: true, stamp: now };
   }
 
-  async release() {
-    await this.ctx.storage.delete("lastSent");
+  // Takes back a send that didn't happen, e.g. because the GitHub write failed.
+  async release(stamp) {
+    const stamps = (await this.ctx.storage.get("stamps")) || [];
+    const index = stamps.indexOf(stamp);
+
+    if (index !== -1) {
+      stamps.splice(index, 1);
+      await this.ctx.storage.put("stamps", stamps);
+    }
   }
 
-  // Once the cooldown is over, forget the sender entirely.
+  // The alarm is set for when the newest send leaves the window, so by now
+  // every send has expired: forget them all.
   async alarm() {
     await this.ctx.storage.deleteAll();
   }
