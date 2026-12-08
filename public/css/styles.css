@@ -34,8 +34,12 @@ body {
   color: var(--text-main);
   font-family: var(--mono);
   font-size: 16px;
+  /* clip, not hidden: hidden turns body into its own scroll container, which
+     breaks wheel/trackpad scrolling in Firefox and the sticky sidebar.
+     (hidden first is the fallback for browsers that don't know clip.)
+     The page's bounce is already turned off by overscroll-behavior on html. */
   overflow-x: hidden;
-  overscroll-behavior: none;
+  overflow-x: clip;
   background: radial-gradient(circle at top, #0f1838 0%, #060914 55%, var(--bg-dark) 100%), var(--bg-dark);
 }
 
