@@ -500,6 +500,10 @@ function showSection(sectionId, { focus = false, updateHash = true } = {}) {
     history.replaceState(null, "", `#${sectionId}`);
     addScore(50);
   }
+
+  if (sectionId === "contact" && !messageBoardLoaded) {
+    loadMessageBoard();
+  }
 }
 
 function toggleMore(detailsId) {
@@ -1072,7 +1076,7 @@ async function sendMessage(form) {
   setMessageStatus("", null);
 
   try {
-    const response = await fetch("/api/message", {
+    const response = await fetch("/api/messages", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, message, website: form.elements.website.value }),
@@ -1086,6 +1090,11 @@ async function sendMessage(form) {
       setMessageStatus("Message sent! Thanks for reaching out.", "success");
       addScore(500);
       startMessageCooldown(retryAfter);
+
+      if (Array.isArray(data.messages)) {
+        renderMessageBoard(data.messages);
+      }
+
       return;
     }
 
@@ -1118,6 +1127,72 @@ function setupMessageForm() {
 
   updateCharCounters(form);
   resumeMessageCooldown();
+}
+
+/* =========================
+   Message Board
+   Shows the newest messages from /api/messages.
+   Safe practice: names and messages are visitor input, so they are only
+   ever set with textContent.
+========================= */
+let messageBoardLoaded = false;
+
+function formatMessageDate(iso) {
+  const date = new Date(iso);
+
+  if (Number.isNaN(date.getTime())) {
+    return "";
+  }
+
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+}
+
+function createBoardMessage(entry) {
+  const article = document.createElement("article");
+  article.className = "board-message";
+
+  const head = document.createElement("div");
+  head.className = "board-head";
+
+  const time = createTextElement("time", formatMessageDate(entry.sent));
+  time.dateTime = entry.sent;
+
+  head.append(createTextElement("span", entry.name, "board-name"), time);
+  article.append(head, createTextElement("p", entry.message, "board-text"));
+
+  return article;
+}
+
+function renderMessageBoard(messages) {
+  const board = document.getElementById("messageBoard");
+  const status = document.getElementById("boardStatus");
+
+  if (!board || !status) {
+    return;
+  }
+
+  board.replaceChildren(...messages.map(createBoardMessage));
+  status.textContent = messages.length ? "" : "No messages yet. Be the first!";
+  messageBoardLoaded = true;
+}
+
+async function loadMessageBoard() {
+  const status = document.getElementById("boardStatus");
+
+  try {
+    const response = await fetch("/api/messages");
+    const data = await response.json();
+
+    if (!response.ok || !Array.isArray(data.messages)) {
+      throw new Error(data.error || `Message board request failed (${response.status})`);
+    }
+
+    renderMessageBoard(data.messages);
+  } catch (error) {
+    if (status) {
+      status.textContent = "Messages couldn't be loaded right now.";
+    }
+  }
 }
 
 /* =========================

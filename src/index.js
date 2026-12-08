@@ -1,5 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
-import { appendMessage } from "./github.js";
+import { appendMessage, readMessages } from "./github.js";
 
 const NAME_MAX = 20;
 const MESSAGE_MAX = 500;
@@ -8,13 +8,23 @@ const DAILY_LIMIT = 10; // messages from everyone combined...
 const DAY_SECONDS = 24 * 60 * 60; // ...in any rolling 24 hours
 const DAILY_LIMITER_NAME = "all-senders";
 const MAX_BODY_LENGTH = 8 * 1024;
+const BOARD_SIZE = 20; // newest messages shown on the message board
+const BOARD_CACHE_SECONDS = 5 * 60;
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
 
-    if (pathname === "/api/message") {
-      return handleMessage(request, env);
+    if (pathname === "/api/messages") {
+      if (request.method === "GET") {
+        return listMessages(request, env, ctx);
+      }
+
+      if (request.method === "POST") {
+        return createMessage(request, env, ctx);
+      }
+
+      return json({ error: "Method not allowed." }, 405, { Allow: "GET, POST" });
     }
 
     if (pathname.startsWith("/api/")) {
@@ -25,11 +35,37 @@ export default {
   },
 };
 
-async function handleMessage(request, env) {
-  if (request.method !== "POST") {
-    return json({ error: "Method not allowed." }, 405, { Allow: "POST" });
+// The board is cached in Cloudflare (per data center) so page views don't
+// each read the file from GitHub. A new message refreshes the cache at once;
+// an edit made directly on GitHub shows up within BOARD_CACHE_SECONDS.
+async function listMessages(request, env, ctx) {
+  const cacheKey = boardCacheKey(request);
+  const cached = await caches.default.match(cacheKey);
+
+  if (cached) {
+    return json(await cached.json());
   }
 
+  if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) {
+    console.error("GITHUB_TOKEN or GITHUB_REPO is not configured.");
+    return json({ error: "Messages are not set up yet." }, 503);
+  }
+
+  let messages;
+
+  try {
+    messages = await readMessages(env);
+  } catch (error) {
+    console.error(error);
+    return json({ error: "Messages could not be loaded." }, 502);
+  }
+
+  const board = { messages: newestFirst(messages) };
+  ctx.waitUntil(cacheBoard(cacheKey, board));
+  return json(board);
+}
+
+async function createMessage(request, env, ctx) {
   // Only accept browser posts from this site. Requiring JSON also forces a CORS
   // preflight for cross-site requests, which this Worker never approves.
   const origin = request.headers.get("Origin");
@@ -102,8 +138,10 @@ async function handleMessage(request, env) {
     );
   }
 
+  let messages;
+
   try {
-    await appendMessage(env, { name, message, sentAt: new Date() });
+    messages = await appendMessage(env, { name, message, sentAt: new Date() });
   } catch (error) {
     console.error(error);
     // The message never arrived, so it shouldn't count against either limit.
@@ -111,7 +149,30 @@ async function handleMessage(request, env) {
     return json({ error: "Your message could not be sent. Please try again." }, 502);
   }
 
-  return json({ ok: true, retryAfter: COOLDOWN_SECONDS }, 201);
+  // Send back the updated board so the sender sees their message right away,
+  // and refresh the cached board for everyone else.
+  const board = { messages: newestFirst(messages) };
+  ctx.waitUntil(cacheBoard(boardCacheKey(request), board));
+  return json({ ok: true, retryAfter: COOLDOWN_SECONDS, ...board }, 201);
+}
+
+function newestFirst(messages) {
+  return messages.slice(-BOARD_SIZE).reverse();
+}
+
+function boardCacheKey(request) {
+  return new Request(new URL("/api/messages", request.url));
+}
+
+async function cacheBoard(cacheKey, board) {
+  try {
+    const response = new Response(JSON.stringify(board), {
+      headers: { "Content-Type": "application/json", "Cache-Control": `max-age=${BOARD_CACHE_SECONDS}` },
+    });
+    await caches.default.put(cacheKey, response);
+  } catch (error) {
+    console.error("Could not cache the message board:", error);
+  }
 }
 
 function getLimiter(env, name) {

@@ -157,11 +157,15 @@
               <label for="messageWebsite">Leave this empty</label>
               <input id="messageWebsite" name="website" type="text" tabindex="-1" autocomplete="off" />
             </div>
+            <p class="form-note">Your name and message will appear on the message board below.</p>
             <div class="form-actions">
               <button type="submit" class="contact-button primary" id="messageSubmit">Send Message</button>
               <p class="form-status" id="messageStatus" role="status"></p>
             </div>
           </form>
+          <h3 class="board-title">Message Board</h3>
+          <p class="board-status" id="boardStatus">Loading messages...</p>
+          <div class="message-board" id="messageBoard"></div>
         </section>
       </div>
     </div>
