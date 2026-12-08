@@ -24,7 +24,6 @@ Alex is a hands-on software developer who has led team projects from frontend an
 ## Contact and links
 
 - Email: [alexj-dev@outlook.com](mailto:alexj-dev@outlook.com)
-- UC Merced email: [ajimenez126@ucmerced.edu](mailto:ajimenez126@ucmerced.edu)
 - GitHub: [Unknown903-dev](https://github.com/Unknown903-dev)
 - LinkedIn: [Alex Jimenez](https://www.linkedin.com/in/alex-jimenez-525a86241/)
 - Portfolio: [Alex's portfolio](/)

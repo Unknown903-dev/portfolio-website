@@ -4,7 +4,7 @@ import { appendMessage, readMessages } from "./github.js";
 const NAME_MAX = 20;
 const MESSAGE_MAX = 500;
 const COOLDOWN_SECONDS = 60; // one message per sender per minute
-const DAILY_LIMIT = 10; // messages from everyone combined...
+const DAILY_LIMIT = 50; // messages from everyone combined...
 const DAY_SECONDS = 24 * 60 * 60; // ...in any rolling 24 hours
 const DAILY_LIMITER_NAME = "all-senders";
 const MAX_BODY_LENGTH = 8 * 1024;
@@ -256,7 +256,7 @@ function json(data, status = 200, headers = {}) {
 
 /**
  * Counts recent sends for one name: one instance per sender (1 per minute)
- * and one shared instance for everyone (10 per 24 hours). Durable Objects
+ * and one shared instance for everyone (50 per 24 hours). Durable Objects
  * handle one request at a time around storage calls, so check-then-record is
  * exact: concurrent requests can't slip past either limit.
  */
