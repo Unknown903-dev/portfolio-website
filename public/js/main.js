@@ -951,6 +951,159 @@ function setupCountdown() {
 }
 
 /* =========================
+   Message Form
+   Posts to /api/message, which commits the message to GitHub.
+   The server enforces the limits; this side mirrors them for feedback.
+========================= */
+const MESSAGE_COOLDOWN_KEY = "messageCooldownUntil";
+const MESSAGE_COOLDOWN_SECONDS = 60;
+const MESSAGE_SUBMIT_LABEL = "Send Message";
+let messageCooldownTimer = null;
+
+function setMessageStatus(text, kind) {
+  const status = document.getElementById("messageStatus");
+
+  if (status) {
+    status.textContent = text;
+    status.className = kind ? `form-status ${kind}` : "form-status";
+  }
+}
+
+function updateCharCounters(form) {
+  form.querySelectorAll("[data-counter]").forEach((field) => {
+    const counter = document.getElementById(field.dataset.counter);
+
+    if (counter) {
+      counter.textContent = `${field.value.length} / ${field.maxLength}`;
+      counter.classList.toggle("near-limit", field.value.length >= field.maxLength * 0.9);
+    }
+  });
+}
+
+function startMessageCooldown(seconds) {
+  const until = Date.now() + seconds * 1000;
+
+  try {
+    localStorage.setItem(MESSAGE_COOLDOWN_KEY, String(until));
+  } catch (error) {
+    // Storage can be unavailable; the server still enforces the cooldown.
+  }
+
+  runMessageCooldown(until);
+}
+
+function runMessageCooldown(until) {
+  const submit = document.getElementById("messageSubmit");
+
+  if (!submit) {
+    return;
+  }
+
+  window.clearInterval(messageCooldownTimer);
+
+  const tick = () => {
+    const left = Math.ceil((until - Date.now()) / 1000);
+
+    if (left <= 0) {
+      window.clearInterval(messageCooldownTimer);
+      submit.disabled = false;
+      submit.textContent = MESSAGE_SUBMIT_LABEL;
+      return;
+    }
+
+    submit.disabled = true;
+    submit.textContent = `Wait ${left}s`;
+  };
+
+  tick();
+  messageCooldownTimer = window.setInterval(tick, 1000);
+}
+
+function resumeMessageCooldown() {
+  let until = 0;
+
+  try {
+    until = Number(localStorage.getItem(MESSAGE_COOLDOWN_KEY)) || 0;
+  } catch (error) {
+    until = 0;
+  }
+
+  if (until > Date.now()) {
+    runMessageCooldown(until);
+  }
+}
+
+async function sendMessage(form) {
+  const submit = document.getElementById("messageSubmit");
+  const name = form.elements.name.value.trim();
+  const message = form.elements.message.value.trim();
+
+  if (!name) {
+    setMessageStatus("Please enter your name.", "error");
+    form.elements.name.focus();
+    return;
+  }
+
+  if (!message) {
+    setMessageStatus("Please enter a message.", "error");
+    form.elements.message.focus();
+    return;
+  }
+
+  submit.disabled = true;
+  submit.textContent = "Sending...";
+  setMessageStatus("", null);
+
+  try {
+    const response = await fetch("/api/message", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, message, website: form.elements.website.value }),
+    });
+    const data = await response.json().catch(() => ({}));
+    const retryAfter = Number(data.retryAfter) || MESSAGE_COOLDOWN_SECONDS;
+
+    if (response.ok) {
+      form.reset();
+      updateCharCounters(form);
+      setMessageStatus("Message sent! Thanks for reaching out.", "success");
+      addScore(500);
+      startMessageCooldown(retryAfter);
+      return;
+    }
+
+    setMessageStatus(data.error || "Your message could not be sent. Please try again.", "error");
+
+    if (response.status === 429) {
+      startMessageCooldown(retryAfter);
+      return;
+    }
+  } catch (error) {
+    setMessageStatus("Network error. Check your connection and try again.", "error");
+  }
+
+  submit.disabled = false;
+  submit.textContent = MESSAGE_SUBMIT_LABEL;
+}
+
+function setupMessageForm() {
+  const form = document.getElementById("messageForm");
+
+  if (!form) {
+    return;
+  }
+
+  form.addEventListener("input", () => updateCharCounters(form));
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    sendMessage(form);
+  });
+
+  updateCharCounters(form);
+  resumeMessageCooldown();
+}
+
+/* =========================
    App Start
 ========================= */
 function initApp() {
@@ -965,6 +1118,7 @@ function initApp() {
   setupSectionNavigation();
   setupProjectFilters();
   setupMoreButtons();
+  setupMessageForm();
   setupSparkles();
   setupChristmasLights();
   setupSnow();

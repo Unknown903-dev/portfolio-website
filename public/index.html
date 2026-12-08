@@ -129,7 +129,31 @@
 
         <section id="contact" class="panel hidden" role="tabpanel" aria-labelledby="tab-contact">
           <h2>Send Message</h2>
-          <p>Want to team up for a quest? Reach out, or check out my work on GitHub.</p>
+          <p>Want to team up for a quest? Leave me a message below, or reach out through any of the links.</p>
+          <form class="message-form" id="messageForm">
+            <div class="field">
+              <div class="field-head">
+                <label for="messageName">Player Name</label>
+                <span class="char-count" id="messageNameCount">0 / 20</span>
+              </div>
+              <input id="messageName" name="name" type="text" maxlength="20" required autocomplete="name" aria-describedby="messageNameCount" data-counter="messageNameCount" />
+            </div>
+            <div class="field">
+              <div class="field-head">
+                <label for="messageText">Message</label>
+                <span class="char-count" id="messageTextCount">0 / 500</span>
+              </div>
+              <textarea id="messageText" name="message" rows="5" maxlength="500" required aria-describedby="messageTextCount" data-counter="messageTextCount"></textarea>
+            </div>
+            <div class="hp-field" aria-hidden="true">
+              <label for="messageWebsite">Leave this empty</label>
+              <input id="messageWebsite" name="website" type="text" tabindex="-1" autocomplete="off" />
+            </div>
+            <div class="form-actions">
+              <button type="submit" class="contact-button primary" id="messageSubmit">Send Message</button>
+              <p class="form-status" id="messageStatus" role="status"></p>
+            </div>
+          </form>
           <div class="contact-actions">
             <a class="contact-button primary" href="mailto:alexj-dev@outlook.com">Email</a>
             <a class="contact-button" href="https://github.com/Unknown903-dev" target="_blank" rel="noopener noreferrer">GitHub</a>
